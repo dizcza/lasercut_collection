@@ -6,7 +6,10 @@
 // Each of the 4 walls has an M6 heat insert hole matching the hole in the tube wall.
 //
 // Coordinates: X across the face, Y up, Z from the back (z=0, on the plate) to the front.
-// Print with the back on the bed; the face panel grows up from the walls.
+// Print with the back on the bed; the face panel grows up from the walls and
+// bridges the rest. The panel holes start above a thin sacrificial layer at the
+// back of the panel, so the bridge lines run unbroken from wall to wall: cut
+// the layer out of each hole with a knife after printing.
 //
 // Dirt cover: one flip lid (a shallow tray) over the XT90, its screws and the
 // button, hinged along its top edge above the XT90. The hinge pin is 1.75 mm
@@ -14,8 +17,8 @@
 // both bosses and the lid knuckle; the steel tube closes the wall hole and keeps it in.
 // The lid is square at the top (XT90 and its screws) and narrows to a round
 // bottom around the button, so fingers can hook under its rim from the lower
-// diagonals. The lid prints rim down, as it lies on the panel; its ceiling grows
-// up from the rim like the face panel does.
+// diagonals. The lid prints ceiling down (no bridge); its knuckle is as tall
+// as the lid and merges flat into it, so it rests on the bed too.
 
 box_size = 72.1;  // L x H
 box_width = 50;
@@ -25,7 +28,7 @@ t = 5.0;  // thickness
 M2_5_d = 3;
 
 // Flanges: M6 heat inserts
-r_inner = 7.3/2;
+d_inner = 7;  // OD 8.0 mm
 insert_h = 8;          // hole depth from the outside: through the wall and into the face panel
 
 d_button = 19.1;
@@ -70,29 +73,29 @@ pin_flat = 0.3;                  // flat cut on the pin's bed side
 pin_d = 2.5;                     // pin hole in the bosses
 pin_d_lid = 2.8;                 // pin hole in the lid knuckle, loose so the lid swings freely
 pin_wall_d = 3;                  // pin insertion hole in the left wall
-kr = 2.5;                        // knuckle radius = hinge axis height above the panel
 hinge_gap = 0.4;                 // knuckle to boss, along the axis
 boss_w = 3;                      // boss thickness along the axis
-lid_t = 2;                       // tray-to-knuckle plate thickness
 
 // what the lid covers: the button head, the XT90 cutout and its screw heads
 button_head_d = 22;              // button head (bezel) above the panel
 parts_h = 2;                     // button head and screw heads above the panel
 screw_head_d = 5;
 lid_clear = 0.5;                 // around the covered parts
-lid_raise = 2;                   // extra room above the covered parts (needed by lid_grow_r)
+lid_raise = 2;                   // extra room above the covered parts (sets the knuckle size: kr = lid_h/2)
 lid_top_extra = 4;               // extra room above the XT90: hinge moved towards the top wall
 lid_corner_r = 3;                // rounding of the lid outline corners
 lid_wall = 1.2;                  // tray rim and ceiling
-lid_grow_r = 2;                  // smooth growup from the rim to the ceiling inside the lid
 
 cover_x = xt_screw_pitch/2 + screw_head_d/2;                  // covered half width
 cover_top = xt_y + max(xt_cut[1], screw_head_d)/2;
 lid_w = 2*(cover_x + lid_clear + lid_wall);                   // lid width at the top
-lid_rect_bottom = xt_y - max(xt_cut[1], screw_head_d)/2 - lid_clear - lid_wall;   // square part ends here
+lid_extend = 2;                                               // square part prolonged, the round bottom moved down with it
+lid_rect_bottom = xt_y - max(xt_cut[1], screw_head_d)/2 - lid_clear - lid_wall - lid_extend;   // square part ends here
 lid_button_r = button_head_d/2 + lid_clear + lid_wall;        // round bottom around the button
-lid_bottom = button_y - lid_button_r;
+lid_round_y = button_y - lid_extend;                          // centre of the round bottom
+lid_bottom = lid_round_y - lid_button_r;
 lid_h = parts_h + lid_clear + lid_raise + lid_wall;
+kr = lid_h/2;                    // knuckle radius = hinge axis height above the panel: knuckle as tall as the lid
 lid_top = cover_top + lid_clear + lid_wall + lid_top_extra;   // tray top edge
 lid_axis_y = lid_top + kr;                                    // hinge axis along x
 
@@ -100,8 +103,10 @@ recess = depth - face_z;         // room in front of the panel
 assert(max(lid_h, 2*kr) < recess, "lid sticks out of the box front");
 assert(lid_axis_y + kr <= inner/2, "hinge runs into the top wall");
 assert(lid_bottom >= -inner/2, "lid runs into the bottom wall");
-assert(lid_h - lid_wall - lid_grow_r >= parts_h, "lid growup touches the covered parts");
 assert(lid_w/2 + hinge_gap + boss_w <= inner/2, "hinge bosses run into the side walls");
+
+// sacrificial layer at the back of the face panel, over the holes (cut out after printing)
+sacrificial = 0.4;               // 2 layers at 0.2; 0 to cut the holes through
 
 // Weld bead along the tube's bottom, weld_x from the left inner side of the tube (looking at the face)
 weld_x = 33;
@@ -138,8 +143,8 @@ module growup_strip() {
 // insert hole through the wall from the outside, 1 mm entry chamfer
 module insert_hole() {
     rotate([90, 0, 0]) scale([hole_scale[1], hole_scale[0], 1]) {   // local y -> global z
-        translate([0, 0, -1]) cylinder(r = r_inner, h = insert_h + 1);
-        translate([0, 0, -0.01]) cylinder(r1 = r_inner + 1, r2 = r_inner, h = 1);
+        translate([0, 0, -1]) cylinder(d = d_inner, h = insert_h + 1);
+        translate([0, 0, -0.01]) cylinder(d1 = d_inner + 1.5, d2 = d_inner, h = 1);
     }
 }
 
@@ -158,14 +163,14 @@ module insert() {
 
         // XT90 flange pocket from the back, cutout and screw holes
         translate([0, xt_y, face_z - t - 1]) linear_extrude(t - xt_wall + 1) rrect(xt_pocket, 3);
-        translate([0, xt_y, face_z - t - 1]) {
+        translate([0, xt_y, face_z - t + sacrificial]) {
             linear_extrude(t + 2) rrect(xt_cut, xt_cut_r);
             for (sx = [-1, 1])
                 translate([sx*xt_screw_pitch/2, 0, 0]) cylinder(d = M2_5_d, h = t + 2);
         }
 
         // push button
-        translate([0, button_y, face_z - t - 1]) cylinder(d = d_button + 0.2, h = t + 2);
+        translate([0, button_y, face_z - t + sacrificial]) cylinder(d = d_button + 0.2, h = t + 2);
 
         // M6 insert holes, one in each wall
         for (a = [0:90:270]) rotate([0, 0, a])
@@ -209,7 +214,7 @@ module lid_outline() {
         offset(r = lid_corner_r) offset(delta = -lid_corner_r)
         hull() {
             translate([-lid_w/2, lid_rect_bottom]) square([lid_w, lid_top - lid_rect_bottom]);
-            translate([0, button_y]) circle(r = lid_button_r);
+            translate([0, lid_round_y]) circle(r = lid_button_r);
         }
         translate([-lid_w/2, lid_top - lid_corner_r]) square([lid_w, lid_corner_r]);   // square top corners
     }
@@ -219,34 +224,18 @@ module lid_outline() {
 module lid() {
     difference() {
         union() {
-            knuckle_x(lid_w);
             translate([0, -lid_axis_y, 0]) linear_extrude(lid_h) lid_outline();
-            translate([-lid_w/2, -kr - 1, 0]) cube([lid_w, 1.5, lid_h]);                  // into the knuckle
-            translate([-lid_w/2, -kr - 0.01, 0]) cube([lid_w, kr - 0.3, lid_t]);          // tray to knuckle
+            // knuckle merged flat into the tray on both faces (no groove along it)
+            hull() {
+                knuckle_x(lid_w);
+                translate([-lid_w/2, -kr - 1, 0]) cube([lid_w, 0.01, lid_h]);
+            }
         }
-        // inner cavity: straight rim, then the ceiling grows in from the rim (quarter round)
-        translate([0, -lid_axis_y, 0]) lid_cavity();
+        translate([0, -lid_axis_y, -1]) linear_extrude(lid_h - lid_wall + 1) offset(delta = -lid_wall) lid_outline();
         translate([0, 0, kr]) rotate([0, 90, 0]) cylinder(d = pin_d_lid, h = lid_w + 2, center = true);
     }
 }
 
-module lid_cavity() {
-    hi = lid_h - lid_wall;                       // cavity height
-    translate([0, 0, -1]) linear_extrude(hi - lid_grow_r + 1) offset(delta = -lid_wall) lid_outline();
-    // shrink the cavity outline by r - sqrt(r^2 - dz^2) for each slice: quarter-round growup
-    n = 8;
-    for (i = [0:n-1]) {
-        z0 = i*lid_grow_r/n;
-        z1 = (i+1)*lid_grow_r/n;
-        d0 = lid_grow_r - sqrt(lid_grow_r*lid_grow_r - z0*z0);
-        d1 = lid_grow_r - sqrt(lid_grow_r*lid_grow_r - z1*z1);
-        translate([0, 0, hi - lid_grow_r + z0 - 0.001])
-            hull() {
-                linear_extrude(0.001) offset(delta = -lid_wall - d0) lid_outline();
-                translate([0, 0, z1 - z0]) linear_extrude(0.001) offset(delta = -lid_wall - d1) lid_outline();
-            }
-    }
-}
 
 // pin: from just inside the left wall's outer face to the right boss's outer face
 pin_x0 = -outer/2 + 0.3;
@@ -267,10 +256,10 @@ module assembled() {
     translate([pin_x0, lid_axis_y, face_z + kr - pin_print_d/2 + pin_flat]) pin();
 }
 
-// insert on its back, lid rim down next to it
+// insert on its back, lid ceiling down next to it
 module print_layout() {
     insert();
-    translate([outer/2 + lid_w/2 + 5, (lid_axis_y - lid_bottom)/2, 0]) lid();
+    translate([outer/2 + lid_w/2 + 5, -(lid_axis_y - lid_bottom)/2, lid_h]) rotate([180, 0, 0]) lid();
     translate([outer/2 + 5, -outer/2 + 5, 0]) pin();
 }
 
